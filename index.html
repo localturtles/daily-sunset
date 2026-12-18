@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Our sunsets</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<style>
+  :root { --fg:#3b1f10; --fg-soft:rgba(59,31,16,.7); --chip:rgba(255,255,255,.35); }
+  body.dusk { --fg:#fff4e6; --fg-soft:rgba(255,244,230,.75); --chip:rgba(255,255,255,.14); }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "Bricolage Grotesque", system-ui, sans-serif;
+    color: var(--fg);
+    transition: color .6s;
+    display: flex; flex-direction: column; min-height: 100vh;
+    padding: 28px clamp(16px, 4vw, 56px) 24px;
+    gap: 20px;
+  }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 1rem; font-weight: 700; letter-spacing: .01em; }
+  #count { color: var(--fg-soft); font-size: .95rem; }
+  .date { font-size: clamp(2.4rem, 8vw, 5.5rem); line-height: 1; font-weight: 800; letter-spacing: -.03em; margin: 4px 0 0; }
+  .note { margin: 8px 0 0; color: var(--fg-soft); min-height: 1.4em; }
+  main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: clamp(12px, 2vw, 28px); align-items: start; }
+  figure { margin: 0; transition: opacity .25s; }
+  figure.out { opacity: 0; }
+  .frame {
+    aspect-ratio: 4 / 5; width: 100%; border-radius: 20px; overflow: hidden;
+    background: var(--chip); display: grid; place-items: center;
+  }
+  .frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .frame .missing { padding: 16px; text-align: center; color: var(--fg-soft); font-size: .9rem; }
+  figcaption { margin-top: 10px; font-weight: 700; }
+  nav { display: flex; align-items: center; gap: 14px; }
+  button {
+    font: inherit; font-weight: 700; color: var(--fg); background: var(--chip);
+    border: 0; border-radius: 999px; padding: 12px 22px; cursor: pointer;
+  }
+  button:disabled { opacity: .35; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
+  input[type=range] { flex: 1; accent-color: var(--fg); height: 28px; }
+  @media (max-width: 640px) {
+    main { grid-template-columns: 1fr; }
+    .frame { aspect-ratio: 4 / 3; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+  <header><h1 id="title"></h1><span id="count"></span></header>
+  <div>
+    <h2 class="date" id="date"></h2>
+    <p class="note" id="note"></p>
+  </div>
+  <main>
+    <figure id="fa"><div class="frame"></div><figcaption></figcaption></figure>
+    <figure id="fb"><div class="frame"></div><figcaption></figcaption></figure>
+  </main>
+  <nav>
+    <button id="prev" aria-label="Previous day">Back</button>
+    <input id="scrub" type="range" min="0" value="0" aria-label="Jump to day">
+    <button id="next" aria-label="Next day">Next</button>
+  </nav>
+<script src="days.js"></script>
+<script>
+  // Sky colours from midday gold to deep twilight
+  const STOPS = [[0,[255,233,168]],[.3,[255,180,107]],[.55,[242,115,107]],[.78,[160,75,142]],[1,[43,39,99]]];
+  function sky(t) {
+    t = Math.max(0, Math.min(1, t));
+    for (let i = 1; i < STOPS.length; i++) {
+      if (t <= STOPS[i][0]) {
+        const [t0, c0] = STOPS[i-1], [t1, c1] = STOPS[i], k = (t - t0) / (t1 - t0);
+        return c0.map((v, j) => Math.round(v + (c1[j] - v) * k));
+      }
+    }
+    return STOPS[STOPS.length-1][1];
+  }
+  const rgb = c => `rgb(${c.join(",")})`;
+  const lum = c => (0.2126*c[0] + 0.7152*c[1] + 0.0722*c[2]) / 255;
+
+  const $ = id => document.getElementById(id);
+  const n = DAYS.length;
+  let i = n - 1; // start on the newest day
+  $("title").textContent = SITE.title;
+  document.title = SITE.title;
+  $("scrub").max = Math.max(n - 1, 0);
+
+  function photo(frame, src, alt) {
+    frame.innerHTML = "";
+    const img = new Image();
+    img.alt = alt;
+    img.onerror = () => { frame.innerHTML = `<div class="missing">Photo not found:<br>${src}</div>`; };
+    img.src = src;
+    frame.appendChild(img);
+  }
+
+  function show(idx, animate) {
+    i = Math.max(0, Math.min(n - 1, idx));
+    const d = DAYS[i], t = n > 1 ? i / (n - 1) : 0;
+    const bottom = sky(t), top = sky(t + .25);
+    document.body.style.background = `linear-gradient(180deg, ${rgb(top)}, ${rgb(bottom)})`;
+    document.body.classList.toggle("dusk", lum(bottom) < .5);
+
+    const render = () => {
+      const when = new Date(d.date + "T12:00:00");
+      $("date").textContent = when.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+      $("note").textContent = d.note || "";
+      $("count").textContent = `Day ${i + 1} of ${n}`;
+      [["fa", d.a, 0], ["fb", d.b, 1]].forEach(([id, src, k]) => {
+        const f = $(id);
+        photo(f.querySelector(".frame"), src, `${SITE.names[k]}'s sunset on ${d.date}`);
+        f.querySelector("figcaption").textContent = SITE.names[k];
+        f.classList.remove("out");
+      });
+    };
+    if (animate) {
+      document.querySelectorAll("figure").forEach(f => f.classList.add("out"));
+      setTimeout(render, 200);
+    } else render();
+
+    $("scrub").value = i;
+    $("prev").disabled = i === 0;
+    $("next").disabled = i === n - 1;
+  }
+
+  $("prev").onclick = () => show(i - 1, true);
+  $("next").onclick = () => show(i + 1, true);
+  $("scrub").oninput = e => show(+e.target.value, true);
+  document.addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft") show(i - 1, true);
+    if (e.key === "ArrowRight") show(i + 1, true);
+  });
+  let x0 = null;
+  document.addEventListener("touchstart", e => { x0 = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    if (Math.abs(dx) > 50) show(i + (dx < 0 ? 1 : -1), true);
+    x0 = null;
+  });
+
+  show(i, false);
+</script>
+</body>
+</html>
